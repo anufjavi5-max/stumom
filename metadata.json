@@ -1,0 +1,6 @@
+{
+  "name": "Stumom",
+  "description": "Calm family study companion with focus timer, Study Lock, school-hour scheduling, live location check-ins, homework camera proof, offline lesson plans, and AI study coaching.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

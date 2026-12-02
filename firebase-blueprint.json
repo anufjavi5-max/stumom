@@ -1,0 +1,212 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile storing active family reference and role preference.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "email": { "type": "string", "description": "User email address (private to owner)." },
+        "activeFamilyId": { "type": "string", "description": "Optional currently active family document ID." },
+        "preferredRole": { "type": "string", "enum": ["STUDENT", "PARENT"], "description": "Last active role on this device." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "displayName", "email", "preferredRole", "createdAt", "updatedAt"]
+    },
+    "FamilyInvite": {
+      "title": "FamilyInvite",
+      "description": "Lookup record mapping a 6-8 character invite code to a family ID.",
+      "type": "object",
+      "properties": {
+        "inviteCode": { "type": "string", "description": "Upper-case alphanumeric family invite code." },
+        "familyId": { "type": "string", "description": "Target family document ID." },
+        "familyName": { "type": "string", "description": "Display name of the family space." },
+        "ownerUid": { "type": "string", "description": "UID of the creator." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." }
+      },
+      "required": ["inviteCode", "familyId", "familyName", "ownerUid", "createdAt"]
+    },
+    "FamilySpace": {
+      "title": "FamilySpace",
+      "description": "Shared family workspace containing school schedule, parental lock controls, and latest student location.",
+      "type": "object",
+      "properties": {
+        "familyName": { "type": "string", "description": "Family display name." },
+        "studentName": { "type": "string", "description": "Student display name." },
+        "inviteCode": { "type": "string", "description": "Invite code for pairing family devices." },
+        "ownerUid": { "type": "string", "description": "Creator UID." },
+        "memberUids": { "type": "array", "description": "Authorized family member UIDs." },
+        "parentPinHash": { "type": "string", "description": "SHA-256 hex digest of the Parent PIN." },
+        "parentalControlEnabled": { "type": "boolean", "description": "Whether parental control mode is armed." },
+        "studyLockActive": { "type": "boolean", "description": "Whether study lock is active." },
+        "schoolStartMinutes": { "type": "integer", "description": "School start time in minutes from midnight." },
+        "schoolEndMinutes": { "type": "integer", "description": "School end time in minutes from midnight." },
+        "schoolDaysMask": { "type": "integer", "description": "7-bit weekday bitmask." },
+        "autoLockDuringSchool": { "type": "boolean", "description": "Whether Study Lock triggers automatically during school hours." },
+        "defaultStudyMinutes": { "type": "integer", "description": "Default study timer duration in minutes." },
+        "defaultBreakMinutes": { "type": "integer", "description": "Default break timer duration in minutes." },
+        "lastLocationLat": { "type": "number", "description": "Latest student latitude." },
+        "lastLocationLng": { "type": "number", "description": "Latest student longitude." },
+        "lastLocationAccuracy": { "type": "number", "description": "Accuracy radius in meters." },
+        "lastLocationLabel": { "type": "string", "description": "Human-readable place or status label." },
+        "liveTrackingActive": { "type": "boolean", "description": "Whether live location check-in is active." },
+        "locationUpdatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of latest location." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": [
+        "familyName", "studentName", "inviteCode", "ownerUid", "memberUids",
+        "parentPinHash", "parentalControlEnabled", "studyLockActive",
+        "schoolStartMinutes", "schoolEndMinutes", "schoolDaysMask",
+        "autoLockDuringSchool", "defaultStudyMinutes", "defaultBreakMinutes",
+        "liveTrackingActive", "createdAt", "updatedAt"
+      ]
+    },
+    "StudySession": {
+      "title": "StudySession",
+      "description": "Logged student focus or break session with distraction count.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "subject": { "type": "string" },
+        "plannedMinutes": { "type": "integer" },
+        "completedMinutes": { "type": "integer" },
+        "breakMinutes": { "type": "integer" },
+        "status": { "type": "string", "enum": ["ACTIVE", "BREAK", "COMPLETED", "INTERRUPTED"] },
+        "distractionCount": { "type": "integer" },
+        "lockTriggered": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "familyId", "userId", "memberUids", "subject", "plannedMinutes",
+        "completedMinutes", "breakMinutes", "status", "distractionCount",
+        "lockTriggered", "createdAt", "updatedAt"
+      ]
+    },
+    "Milestone": {
+      "title": "Milestone",
+      "description": "Daily or subject learning milestone tracked by students and parents.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "title": { "type": "string" },
+        "subject": { "type": "string" },
+        "targetMinutes": { "type": "integer" },
+        "completedMinutes": { "type": "integer" },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "familyId", "userId", "memberUids", "title", "subject",
+        "targetMinutes", "completedMinutes", "completed", "createdAt", "updatedAt"
+      ]
+    },
+    "ProgressPhoto": {
+      "title": "ProgressPhoto",
+      "description": "Homework or study progress photo captured via camera or picker with compressed thumbnail.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "subject": { "type": "string" },
+        "caption": { "type": "string" },
+        "thumbnailBase64": { "type": "string" },
+        "localFilePath": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "familyId", "userId", "memberUids", "subject", "caption",
+        "thumbnailBase64", "createdAt", "updatedAt"
+      ]
+    },
+    "LessonPlan": {
+      "title": "LessonPlan",
+      "description": "Structured lesson plan synced across devices and cached offline in Room.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "subject": { "type": "string" },
+        "title": { "type": "string" },
+        "summary": { "type": "string" },
+        "steps": { "type": "array" },
+        "estimatedMinutes": { "type": "integer" },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "familyId", "userId", "memberUids", "subject", "title",
+        "summary", "steps", "estimatedMinutes", "completed", "createdAt", "updatedAt"
+      ]
+    },
+    "ActivityReport": {
+      "title": "ActivityReport",
+      "description": "Generated activity summary report stored in Firestore and cached offline in Room.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "periodLabel": { "type": "string" },
+        "totalStudyMinutes": { "type": "integer" },
+        "sessionsCompleted": { "type": "integer" },
+        "distractionEvents": { "type": "integer" },
+        "milestoneRatePercent": { "type": "integer" },
+        "summaryText": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "familyId", "userId", "memberUids", "periodLabel",
+        "totalStudyMinutes", "sessionsCompleted", "distractionEvents",
+        "milestoneRatePercent", "summaryText", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile document."
+    },
+    "/familyInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/FamilyInvite" },
+      "description": "Direct-lookup invite code mapping to familyId (no listing allowed)."
+    },
+    "/families/{familyId}": {
+      "schema": { "$ref": "#/entities/FamilySpace" },
+      "description": "Shared family settings, school hours, parental controls, and latest location."
+    },
+    "/families/{familyId}/studySessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/StudySession" },
+      "description": "Study and break timer logs for the family."
+    },
+    "/families/{familyId}/milestones/{milestoneId}": {
+      "schema": { "$ref": "#/entities/Milestone" },
+      "description": "Student learning milestones."
+    },
+    "/families/{familyId}/progressPhotos/{photoId}": {
+      "schema": { "$ref": "#/entities/ProgressPhoto" },
+      "description": "Homework camera check-ins and thumbnails."
+    },
+    "/families/{familyId}/lessonPlans/{lessonId}": {
+      "schema": { "$ref": "#/entities/LessonPlan" },
+      "description": "Lesson plans synced with offline Room cache."
+    },
+    "/families/{familyId}/activityReports/{reportId}": {
+      "schema": { "$ref": "#/entities/ActivityReport" },
+      "description": "Saved parent activity summary reports synced with offline Room cache."
+    }
+  }
+}

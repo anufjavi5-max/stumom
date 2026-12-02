@@ -1,0 +1,490 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidMemberList(members) {
+      return members is list && members.size() >= 1 && members.size() <= 10 && members[0] is string;
+    }
+
+    function isFamilyMember(familyId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/families/$(familyId)) &&
+             request.auth.uid in get(/databases/$(database)/documents/families/$(familyId)).data.memberUids;
+    }
+
+    // --- VALIDATION HELPERS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.email is string && data.email.size() <= 120 &&
+             (!('activeFamilyId' in data) || data.activeFamilyId == null || (data.activeFamilyId is string && data.activeFamilyId.size() <= 128)) &&
+             data.preferredRole in ['STUDENT', 'PARENT'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFamilyInvite(data) {
+      return data.inviteCode is string && data.inviteCode.size() >= 6 && data.inviteCode.size() <= 12 &&
+             data.inviteCode.matches('^[A-Z0-9]+$') &&
+             data.familyId is string && isValidId(data.familyId) &&
+             data.familyName is string && data.familyName.size() >= 1 && data.familyName.size() <= 80 &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidFamilySpace(data) {
+      return data.familyName is string && data.familyName.size() >= 1 && data.familyName.size() <= 80 &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80 &&
+             data.inviteCode is string && data.inviteCode.size() >= 6 && data.inviteCode.size() <= 12 &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             isValidMemberList(data.memberUids) &&
+             data.parentPinHash is string && data.parentPinHash.size() >= 4 && data.parentPinHash.size() <= 128 &&
+             data.parentalControlEnabled is bool &&
+             data.studyLockActive is bool &&
+             data.schoolStartMinutes is int && data.schoolStartMinutes >= 0 && data.schoolStartMinutes <= 1439 &&
+             data.schoolEndMinutes is int && data.schoolEndMinutes >= 0 && data.schoolEndMinutes <= 1439 &&
+             data.schoolDaysMask is int && data.schoolDaysMask >= 0 && data.schoolDaysMask <= 127 &&
+             data.autoLockDuringSchool is bool &&
+             data.defaultStudyMinutes is int && data.defaultStudyMinutes >= 5 && data.defaultStudyMinutes <= 180 &&
+             data.defaultBreakMinutes is int && data.defaultBreakMinutes >= 1 && data.defaultBreakMinutes <= 60 &&
+             data.liveTrackingActive is bool &&
+             (!('lastLocationLat' in data) || data.lastLocationLat == null || (data.lastLocationLat is number && data.lastLocationLat >= -90 && data.lastLocationLat <= 90)) &&
+             (!('lastLocationLng' in data) || data.lastLocationLng == null || (data.lastLocationLng is number && data.lastLocationLng >= -180 && data.lastLocationLng <= 180)) &&
+             (!('lastLocationAccuracy' in data) || data.lastLocationAccuracy == null || (data.lastLocationAccuracy is number && data.lastLocationAccuracy >= 0 && data.lastLocationAccuracy <= 50000)) &&
+             (!('lastLocationLabel' in data) || data.lastLocationLabel == null || (data.lastLocationLabel is string && data.lastLocationLabel.size() <= 120)) &&
+             (!('locationUpdatedAt' in data) || data.locationUpdatedAt == null || isValidTimestamp(data.locationUpdatedAt)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStudySession(data, familyId) {
+      return data.familyId == familyId &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidMemberList(data.memberUids) &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+             data.plannedMinutes is int && data.plannedMinutes >= 1 && data.plannedMinutes <= 180 &&
+             data.completedMinutes is int && data.completedMinutes >= 0 && data.completedMinutes <= 180 &&
+             data.breakMinutes is int && data.breakMinutes >= 0 && data.breakMinutes <= 60 &&
+             data.status in ['ACTIVE', 'BREAK', 'COMPLETED', 'INTERRUPTED'] &&
+             data.distractionCount is int && data.distractionCount >= 0 && data.distractionCount <= 500 &&
+             data.lockTriggered is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMilestone(data, familyId) {
+      return data.familyId == familyId &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidMemberList(data.memberUids) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+             data.targetMinutes is int && data.targetMinutes >= 5 && data.targetMinutes <= 600 &&
+             data.completedMinutes is int && data.completedMinutes >= 0 && data.completedMinutes <= 600 &&
+             data.completed is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidProgressPhoto(data, familyId) {
+      return data.familyId == familyId &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidMemberList(data.memberUids) &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+             data.caption is string && data.caption.size() <= 240 &&
+             data.thumbnailBase64 is string && data.thumbnailBase64.size() <= 450000 &&
+             (!('localFilePath' in data) || data.localFilePath == null || (data.localFilePath is string && data.localFilePath.size() <= 300)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLessonPlan(data, familyId) {
+      return data.familyId == familyId &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidMemberList(data.memberUids) &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.summary is string && data.summary.size() <= 500 &&
+             data.steps is list && data.steps.size() <= 20 && (data.steps.size() == 0 || data.steps[0] is string) &&
+             data.estimatedMinutes is int && data.estimatedMinutes >= 5 && data.estimatedMinutes <= 240 &&
+             data.completed is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidActivityReport(data, familyId) {
+      return data.familyId == familyId &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidMemberList(data.memberUids) &&
+             data.periodLabel is string && data.periodLabel.size() >= 1 && data.periodLabel.size() <= 80 &&
+             data.totalStudyMinutes is int && data.totalStudyMinutes >= 0 && data.totalStudyMinutes <= 100000 &&
+             data.sessionsCompleted is int && data.sessionsCompleted >= 0 && data.sessionsCompleted <= 5000 &&
+             data.distractionEvents is int && data.distractionEvents >= 0 && data.distractionEvents <= 5000 &&
+             data.milestoneRatePercent is int && data.milestoneRatePercent >= 0 && data.milestoneRatePercent <= 100 &&
+             data.summaryText is string && data.summaryText.size() >= 1 && data.summaryText.size() <= 4000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- COLLECTIONS ---
+
+    // 1. User Profiles (Strict owner-only PII isolation)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'email', 'preferredRole', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'activeFamilyId', 'preferredRole', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'activeFamilyId', 'preferredRole', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    // 2. Family Invite Lookup (Direct single-doc lookup only; never listable)
+    match /familyInvites/{inviteCode} {
+      allow get: if isSignedIn() && isValidId(inviteCode);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(inviteCode) &&
+                       incoming().inviteCode == inviteCode &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['inviteCode', 'familyId', 'familyName', 'ownerUid', 'createdAt']) &&
+                       incoming().keys().hasOnly(['inviteCode', 'familyId', 'familyName', 'ownerUid', 'createdAt']) &&
+                       isValidFamilyInvite(incoming());
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(inviteCode) && existing().ownerUid == request.auth.uid;
+    }
+
+    // 3. Family Space
+    match /families/{familyId} {
+      allow get: if isSignedIn() && isValidId(familyId) && request.auth.uid in existing().memberUids;
+      allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(familyId) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().memberUids.size() == 1 &&
+                       incoming().keys().hasAll([
+                         'familyName', 'studentName', 'inviteCode', 'ownerUid', 'memberUids',
+                         'parentPinHash', 'parentalControlEnabled', 'studyLockActive',
+                         'schoolStartMinutes', 'schoolEndMinutes', 'schoolDaysMask',
+                         'autoLockDuringSchool', 'defaultStudyMinutes', 'defaultBreakMinutes',
+                         'liveTrackingActive', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'familyName', 'studentName', 'inviteCode', 'ownerUid', 'memberUids',
+                         'parentPinHash', 'parentalControlEnabled', 'studyLockActive',
+                         'schoolStartMinutes', 'schoolEndMinutes', 'schoolDaysMask',
+                         'autoLockDuringSchool', 'defaultStudyMinutes', 'defaultBreakMinutes',
+                         'lastLocationLat', 'lastLocationLng', 'lastLocationAccuracy',
+                         'lastLocationLabel', 'liveTrackingActive', 'locationUpdatedAt',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidFamilySpace(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(familyId) &&
+                       isValidFamilySpace(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().inviteCode == existing().inviteCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Existing family member updating controls, schedule, or location
+                         (
+                           request.auth.uid in existing().memberUids &&
+                           incoming().memberUids.hasAll(existing().memberUids) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'familyName', 'studentName', 'parentPinHash',
+                             'parentalControlEnabled', 'studyLockActive',
+                             'schoolStartMinutes', 'schoolEndMinutes', 'schoolDaysMask',
+                             'autoLockDuringSchool', 'defaultStudyMinutes', 'defaultBreakMinutes',
+                             'lastLocationLat', 'lastLocationLng', 'lastLocationAccuracy',
+                             'lastLocationLabel', 'liveTrackingActive', 'locationUpdatedAt',
+                             'updatedAt'
+                           ])
+                         ) ||
+                         // Action 2: New device joining via family invite code (adds self to memberUids only)
+                         (
+                           !(request.auth.uid in existing().memberUids) &&
+                           request.auth.uid in incoming().memberUids &&
+                           incoming().memberUids.hasAll(existing().memberUids) &&
+                           incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(familyId) && existing().ownerUid == request.auth.uid;
+
+      // 3a. Study Sessions
+      match /studySessions/{sessionId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(sessionId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(familyId) &&
+                         isValidId(sessionId) &&
+                         incoming().userId == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll([
+                           'familyId', 'userId', 'memberUids', 'subject', 'plannedMinutes',
+                           'completedMinutes', 'breakMinutes', 'status', 'distractionCount',
+                           'lockTriggered', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'familyId', 'userId', 'memberUids', 'subject', 'plannedMinutes',
+                           'completedMinutes', 'breakMinutes', 'status', 'distractionCount',
+                           'lockTriggered', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidStudySession(incoming(), familyId) &&
+                         isFamilyMember(familyId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(familyId) &&
+                         isValidId(sessionId) &&
+                         isValidStudySession(incoming(), familyId) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (
+                             request.auth.uid in existing().memberUids &&
+                             existing().status != 'COMPLETED' &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'completedMinutes', 'status', 'distractionCount', 'updatedAt'
+                             ])
+                           ) ||
+                           (
+                             !(request.auth.uid in existing().memberUids) &&
+                             isFamilyMember(familyId) &&
+                             request.auth.uid in incoming().memberUids &&
+                             incoming().memberUids.hasAll(existing().memberUids) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+                           )
+                         );
+
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(sessionId) && request.auth.uid in existing().memberUids;
+      }
+
+      // 3b. Milestones
+      match /milestones/{milestoneId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(milestoneId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(familyId) &&
+                         isValidId(milestoneId) &&
+                         incoming().userId == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll([
+                           'familyId', 'userId', 'memberUids', 'title', 'subject',
+                           'targetMinutes', 'completedMinutes', 'completed', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'familyId', 'userId', 'memberUids', 'title', 'subject',
+                           'targetMinutes', 'completedMinutes', 'completed', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidMilestone(incoming(), familyId) &&
+                         isFamilyMember(familyId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(familyId) &&
+                         isValidId(milestoneId) &&
+                         isValidMilestone(incoming(), familyId) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (
+                             request.auth.uid in existing().memberUids &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'title', 'subject', 'targetMinutes', 'completedMinutes', 'completed', 'updatedAt'
+                             ])
+                           ) ||
+                           (
+                             !(request.auth.uid in existing().memberUids) &&
+                             isFamilyMember(familyId) &&
+                             request.auth.uid in incoming().memberUids &&
+                             incoming().memberUids.hasAll(existing().memberUids) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+                           )
+                         );
+
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(milestoneId) && request.auth.uid in existing().memberUids;
+      }
+
+      // 3c. Progress Photos
+      match /progressPhotos/{photoId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(photoId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(familyId) &&
+                         isValidId(photoId) &&
+                         incoming().userId == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll([
+                           'familyId', 'userId', 'memberUids', 'subject', 'caption',
+                           'thumbnailBase64', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'familyId', 'userId', 'memberUids', 'subject', 'caption',
+                           'thumbnailBase64', 'localFilePath', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidProgressPhoto(incoming(), familyId) &&
+                         isFamilyMember(familyId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(familyId) &&
+                         isValidId(photoId) &&
+                         isValidProgressPhoto(incoming(), familyId) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (
+                             request.auth.uid in existing().memberUids &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['caption', 'updatedAt'])
+                           ) ||
+                           (
+                             !(request.auth.uid in existing().memberUids) &&
+                             isFamilyMember(familyId) &&
+                             request.auth.uid in incoming().memberUids &&
+                             incoming().memberUids.hasAll(existing().memberUids) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+                           )
+                         );
+
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(photoId) && request.auth.uid in existing().memberUids;
+      }
+
+      // 3d. Lesson Plans
+      match /lessonPlans/{lessonId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(lessonId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(familyId) &&
+                         isValidId(lessonId) &&
+                         incoming().userId == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll([
+                           'familyId', 'userId', 'memberUids', 'subject', 'title',
+                           'summary', 'steps', 'estimatedMinutes', 'completed', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'familyId', 'userId', 'memberUids', 'subject', 'title',
+                           'summary', 'steps', 'estimatedMinutes', 'completed', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidLessonPlan(incoming(), familyId) &&
+                         isFamilyMember(familyId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(familyId) &&
+                         isValidId(lessonId) &&
+                         isValidLessonPlan(incoming(), familyId) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (
+                             request.auth.uid in existing().memberUids &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'subject', 'title', 'summary', 'steps', 'estimatedMinutes', 'completed', 'updatedAt'
+                             ])
+                           ) ||
+                           (
+                             !(request.auth.uid in existing().memberUids) &&
+                             isFamilyMember(familyId) &&
+                             request.auth.uid in incoming().memberUids &&
+                             incoming().memberUids.hasAll(existing().memberUids) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+                           )
+                         );
+
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(lessonId) && request.auth.uid in existing().memberUids;
+      }
+
+      // 3e. Activity Reports
+      match /activityReports/{reportId} {
+        allow get: if isSignedIn() && isValidId(familyId) && isValidId(reportId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(familyId) &&
+                         isValidId(reportId) &&
+                         incoming().userId == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll([
+                           'familyId', 'userId', 'memberUids', 'periodLabel',
+                           'totalStudyMinutes', 'sessionsCompleted', 'distractionEvents',
+                           'milestoneRatePercent', 'summaryText', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'familyId', 'userId', 'memberUids', 'periodLabel',
+                           'totalStudyMinutes', 'sessionsCompleted', 'distractionEvents',
+                           'milestoneRatePercent', 'summaryText', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidActivityReport(incoming(), familyId) &&
+                         isFamilyMember(familyId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(familyId) &&
+                         isValidId(reportId) &&
+                         isValidActivityReport(incoming(), familyId) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         !(request.auth.uid in existing().memberUids) &&
+                         isFamilyMember(familyId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().memberUids.hasAll(existing().memberUids) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(familyId) && isValidId(reportId) && request.auth.uid in existing().memberUids;
+      }
+    }
+  }
+}
